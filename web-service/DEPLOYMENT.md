@@ -51,9 +51,9 @@ after 36 hours of human inactivity while retaining resumable state.
 ## Before starting
 
 Have an SSH login with administrator access, a stable public IP, a domain whose
-DNS you control, and an OpenAI API key with access to `gpt-6-astra`. The current
-application fixes the model to Astra with Ultra reasoning; it does not silently
-substitute another model. **An operator's interactive ChatGPT/Codex login is
+DNS you control, and an OpenAI API key with access to `gpt-6.3-astra`. The current
+application requires GPT-6.3 Astra with `max` reasoning on new and resumed turns
+and refuses silent model substitution. **An operator's interactive ChatGPT/Codex login is
 not the service credential.** The bridge uses its own API provider and
 `OPENAI_API_KEY`, even if the operator is already signed into Codex.
 
@@ -535,8 +535,7 @@ tunnel with Ctrl+C; its HTTP origin no longer matches the public configuration.
 
 To stop admitting new games while allowing existing games to continue, see
 [new-game admission controls](tools/ops/NEW-GAME-ADMISSION.md). This is separate
-from whole-site maintenance. Self-hosted instances allow new games by default;
-the public Astra site's temporary cost pause is operator configuration.
+from whole-site maintenance. Instances allow new games by default.
 
 Keep the launch paths and private directories recorded with the Git commit and
 dependency versions. [The deployment checkpoint](docs/LIGHTSAIL-DEPLOYMENT.md#permissions-backup-and-rollback)

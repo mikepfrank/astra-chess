@@ -278,8 +278,11 @@ class Supervisor:
             if own_turn:
                 s['active_started'] = wall_started
                 s['active_deadline'] = wall_started + allocation
+        # Audit every attempt, including interrupted responses and post-game chat.
+        player_settings = {'model': self.config.model, 'reasoning': self.config.reasoning}
         self.store.mutate(game_id, begin, kind='worker_started', body={'attempt_id': control['attempt_id'],
-            'ply': control['ply'], 'fen': state['fen'], 'own_turn': own_turn})
+            'ply': control['ply'], 'fen': state['fen'], 'own_turn': own_turn, 'post_game': post_game,
+            **player_settings})
 
         def stop_clock(s, outcome=None):
             if own_turn and s['active_started'] is not None:
@@ -486,6 +489,12 @@ class Supervisor:
                         s['draw_offer'] = None
                     else:
                         raise ValueError('Unsupported chess action.')
+                    # Only accepted chess decisions affect PGN provenance. The
+                    # original model stays intact even after a switch or retry.
+                    changes = s.get('model_changes')
+                    previous = changes[-1] if changes else s
+                    if any(previous[key] != value for key, value in player_settings.items()):
+                        s.setdefault('model_changes', []).append(dict(ply=control['ply'], **player_settings))
                     s['decisions'].append(dict(ply=control['ply'], **args))
                 self.store.mutate(game_id, choose, kind='astra_action', body=args)
                 control['chosen'] = action in {'move', 'resign', 'accept_draw', 'claim_draw'}

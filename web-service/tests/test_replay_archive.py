@@ -81,6 +81,8 @@ class ReplayArchiveTests(unittest.TestCase):
         self.assertEqual(self.state, before)
         self.assertEqual(set(record), {'schema_version', 'game', 'moves', 'messages', 'evaluations'})
         self.assertEqual(record['game']['result'], '0-1')
+        self.assertNotIn('model_changes', record['game'])
+        self.assertNotIn('AstraModelChanges', archive.record_pgn(record))
         self.assertEqual(record['game']['termination'], 'checkmate')
         self.assertEqual(record['game']['initial_fen'], game.START_FEN)
         self.assertEqual([m['uci'] for m in record['moves']], ['f2f3', 'e7e5', 'g2g4', 'd8h4'])
@@ -91,6 +93,36 @@ class ReplayArchiveTests(unittest.TestCase):
         encoded = json.dumps(record)
         for private in (secret, 'private-user-id', 'private-message-0'):
             self.assertNotIn(private, encoded)
+
+    def test_mixed_game_keeps_original_and_switched_model_in_pgn_and_replay(self):
+        changes = [{'ply': 3, 'model': 'gpt-6.3-astra', 'reasoning': 'max'}]
+        self.state.update(model='gpt-6-astra', reasoning='ultra', model_changes=deepcopy(changes))
+        record = self.record()
+        self.state['model_changes'].clear()
+        loaded = archive.load_record(self.write_record(record))
+        self.assertEqual(loaded['game']['model_changes'], changes)
+        html = self.build(loaded)
+        data = EmbeddedReplay(html).value()
+        self.assertEqual(data['archive']['modelChanges'], changes)
+        self.assertEqual(data['headers']['AstraModel'], 'gpt-6-astra')
+        self.assertEqual(data['headers']['AstraReasoning'], 'ultra')
+        self.assertEqual(data['headers']['AstraModelChanges'], 'after ply 3 = gpt-6.3-astra/max')
+        self.assertIn('gpt-6-astra → gpt-6.3-astra', html)
+        self.assertIn('Astra (Ultra → Max)', html)
+
+    def test_model_change_shape_identifiers_and_order_are_checked_before_export_or_rebuild(self):
+        entry = {'ply': 3, 'model': 'gpt-6.3-astra', 'reasoning': 'max'}
+        for changes in (None, entry, [{'ply': 1}], [dict(entry, thread_id='private')],
+                        [dict(entry, model='<script>')], [dict(entry, reasoning='a' * 41)],
+                        [dict(entry, ply=True)], [dict(entry, ply=-1)], [dict(entry, ply=5)],
+                        [entry, dict(entry, ply=1)]):
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    self.record(dict(self.state, model_changes=changes))
+                record = self.record()
+                record['game']['model_changes'] = changes
+                with self.assertRaises(ValueError):
+                    archive.load_record(self.write_record(record))
 
     def test_invalid_move_and_result_evidence_is_rejected(self):
         changes = {

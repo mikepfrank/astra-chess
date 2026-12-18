@@ -26,7 +26,7 @@ class LocalSetupTests(unittest.TestCase):
     @staticmethod
     def transport(status=200, body=None):
         return httpx.MockTransport(lambda request: httpx.Response(
-            status, json=body if body is not None else {"id": "gpt-6-astra"}))
+            status, json=body if body is not None else {"id": "gpt-6.3-astra"}))
 
     def write_config(self, codex_bin="reviewed-codex.exe", **extra):
         var = self.root / "var"

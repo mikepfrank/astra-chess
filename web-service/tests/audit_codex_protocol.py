@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from astra_web import codex_bridge as bridge
+from astra_web.config import ASTRA_MODEL, ASTRA_REASONING
 
 
 async def audit(codex_bin, audit_dir):
@@ -26,7 +27,7 @@ async def audit(codex_bin, audit_dir):
     workspace = bridge._private_directory(root / 'workspace', root)
     for name in ('tmp', 'appdata'):
         bridge._private_directory(root / name, root)
-    (home / 'config.toml').write_text(bridge._config_text('gpt-6-astra', 'ultra'), encoding='utf-8')
+    (home / 'config.toml').write_text(bridge._config_text(ASTRA_MODEL, ASTRA_REASONING), encoding='utf-8')
     env = bridge._child_environment(root, home, include_key=False)
     assert 'OPENAI_API_KEY' not in env and 'CODEX_API_KEY' not in env
     player = bridge.CodexPlayer(SimpleNamespace(codex_bin=codex_bin))
@@ -56,21 +57,21 @@ async def audit(codex_bin, audit_dir):
                     raise bridge.CodexError('The audit did not use its fresh isolated home')
                 await rpc.send({'method': 'initialized', 'params': {}})
                 config = (await rpc.request('config/read', {'includeLayers': False}))['config']
-                bridge._verify_effective_config(config, 'gpt-6-astra', 'ultra')
+                bridge._verify_effective_config(config, ASTRA_MODEL, ASTRA_REASONING)
                 result = await rpc.request('thread/start', {
-                    'model': 'gpt-6-astra', 'modelProvider': bridge.PROVIDER,
+                    'model': ASTRA_MODEL, 'modelProvider': bridge.PROVIDER,
                     'approvalPolicy': 'never', 'approvalsReviewer': 'user', 'sandbox': 'read-only',
                     'cwd': str(workspace), 'runtimeWorkspaceRoots': [], 'environments': [],
                     'dynamicTools': bridge.dynamic_tools(), 'ephemeral': False,
                     'allowProviderModelFallback': False,
                     'baseInstructions': 'No-key protocol audit. No model turn will be started.',
                     'developerInstructions': 'Only explicitly registered chess tools are permitted.',
-                    'config': {'model_reasoning_effort': 'ultra',
+                    'config': {'model_reasoning_effort': ASTRA_REASONING,
                                'model_context_window': bridge.MODEL_CONTEXT_WINDOW,
                                'model_auto_compact_token_limit': bridge.AUTO_COMPACT_TOKEN_LIMIT,
                                'model_auto_compact_token_limit_scope': 'total'}})
-                expected = {'model': 'gpt-6-astra', 'modelProvider': bridge.PROVIDER,
-                            'reasoningEffort': 'ultra', 'approvalPolicy': 'never',
+                expected = {'model': ASTRA_MODEL, 'modelProvider': bridge.PROVIDER,
+                            'reasoningEffort': ASTRA_REASONING, 'approvalPolicy': 'never',
                             'approvalsReviewer': 'user', 'runtimeWorkspaceRoots': [],
                             'activePermissionProfile': None, 'instructionSources': []}
                 if any(result.get(key) != value for key, value in expected.items()):
@@ -78,7 +79,7 @@ async def audit(codex_bin, audit_dir):
                 if result.get('sandbox') != {'type': 'readOnly', 'networkAccess': False}:
                     raise bridge.CodexError('The audit thread has an unexpected sandbox')
                 report.update(strict_config_verified=True, thread_start_verified=True,
-                              model='gpt-6-astra', reasoning='ultra', sandbox=result['sandbox'],
+                              model=ASTRA_MODEL, reasoning=ASTRA_REASONING, sandbox=result['sandbox'],
                               model_context_window=bridge.MODEL_CONTEXT_WINDOW,
                               auto_compact_token_limit=bridge.AUTO_COMPACT_TOKEN_LIMIT)
         finally:

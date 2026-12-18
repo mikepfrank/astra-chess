@@ -85,7 +85,7 @@ def _validate_record(record):
             or type(record['schema_version']) is not int or record['schema_version'] != SCHEMA_VERSION):
         raise ValueError('Unsupported or unexpected archive record fields.')
     meta = record['game']
-    if not isinstance(meta, dict) or set(meta) != GAME_FIELDS:
+    if not isinstance(meta, dict) or set(meta) - {'model_changes'} != GAME_FIELDS:
         raise ValueError('Invalid archive game metadata fields.')
     if (meta['status'] != 'finished' or not isinstance(meta['id'], str) or not re.fullmatch(r'[0-9a-f]{32}', meta['id'])
             or meta['human_side'] not in ('white', 'black') or meta['astra_side'] not in ('white', 'black')
@@ -100,6 +100,18 @@ def _validate_record(record):
     moves, messages, evaluations = (record[key] for key in ('moves', 'messages', 'evaluations'))
     if not isinstance(moves, list) or len(moves) > 2000:
         raise ValueError('Invalid archive move list.')
+    changes = meta.get('model_changes', [])
+    if not isinstance(changes, list) or len(changes) > 2001:
+        raise ValueError('Invalid archive model change list.')
+    prior_ply = 0
+    for change in changes:
+        if (not isinstance(change, dict) or set(change) != {'ply', 'model', 'reasoning'}
+                or type(change['ply']) is not int or not prior_ply <= change['ply'] <= len(moves)):
+            raise ValueError('Invalid archive model change fields or position.')
+        for key, maximum in (('model', 100), ('reasoning', 40)):
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', _text(change[key], maximum, key)):
+                raise ValueError('Invalid identifier in archive model change.')
+        prior_ply = change['ply']
     checked = {'fen': game.START_FEN, 'moves': [], 'status': 'active', 'draw_offer': None,
                'human_side': meta['human_side'], 'astra_side': meta['astra_side'], 'own_moves': 0}
     previous = created
@@ -222,6 +234,8 @@ def make_record(state, data_dir, *, exported_at=None):
         if not isinstance(state, dict) or state.get('status') != 'finished':
             raise ValueError('Only finished games can be archived.')
         meta = {key: state[key] for key in GAME_FIELDS - {'exported_at', 'initial_fen'}}
+        if 'model_changes' in state:
+            meta['model_changes'] = state['model_changes']
         meta.update(exported_at=time.time() if exported_at is None else exported_at, initial_fen=game.START_FEN)
         moves = [{key: move[key] for key in MOVE_FIELDS} for move in state['moves']]
         if state.get('fen') != (moves[-1]['fen'] if moves else game.START_FEN):
@@ -315,16 +329,19 @@ def build_archive(record, output):
             raise ValueError('Offline replay builds require the rules-only chess==1.11.2 dependency; install requirements-replay.txt or supply its existing directory on PYTHONPATH.') from error
         raise
     meta = record['game']
+    settings = [meta, *meta.get('model_changes', [])]
+    models = ' → '.join(entry['model'] for entry in settings)
+    levels = ' → '.join(entry['reasoning'].title() for entry in settings)
     with tempfile.TemporaryDirectory(prefix='astra-replay-') as directory:
         folder = Path(directory)
         pgn_path = folder / ('hosted-' + meta['id'] + '.pgn')
         pgn_path.write_text(record_pgn(record), encoding='utf-8')
         metadata_path = folder / 'metadata.json'
         metadata_path.write_text(_json({'hosted-' + meta['id']: {'model': 'Astra',
-            'thinkingLevel': meta['reasoning'].title(), 'playerSide': meta['astra_side']}}), encoding='utf-8')
+            'thinkingLevel': levels, 'playerSide': meta['astra_side']}}), encoding='utf-8')
         builder.ROOT, builder.REPLAY_METADATA = APP_ROOT, metadata_path
         temporary_page = folder / 'replay.html'
-        builder.build(pgn_path, temporary_page, subtitle='Hosted service game · ' + meta['model'], ending=_ending(record))
+        builder.build(pgn_path, temporary_page, subtitle='Hosted service game · ' + models, ending=_ending(record))
         page = temporary_page.read_text(encoding='utf-8')
     marker = '<script id="replay-data" type="application/json">'
     if page.count(marker) != 1:
@@ -350,6 +367,8 @@ def build_archive(record, output):
     data['messages'] = deepcopy(record['messages'])
     data['archive'] = {'gameId': meta['id'], 'createdAt': meta['created_at'], 'exportedAt': meta['exported_at'],
         'model': meta['model'], 'reasoning': meta['reasoning'], 'source': 'hosted_service', 'messageCount': len(record['messages'])}
+    if meta.get('model_changes'):
+        data['archive']['modelChanges'] = meta['model_changes']
     page = page[:start] + _json(data).replace('<', '\\u003c') + page[end:]
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)

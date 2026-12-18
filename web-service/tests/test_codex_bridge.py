@@ -59,8 +59,8 @@ for wire in sys.stdin:
         if scenario == 'wrong_context_window': conf['model_context_window'] = 272000
         send({'id': request['id'], 'result': {'config': conf}})
     elif method in ('thread/start', 'thread/resume'):
-        result = {'thread': {'id': 'test-thread'}, 'model': 'gpt-6-astra',
-                  'modelProvider': 'astra_openai', 'reasoningEffort': 'ultra',
+        result = {'thread': {'id': 'test-thread'}, 'model': 'gpt-6.3-astra',
+                  'modelProvider': 'astra_openai', 'reasoningEffort': 'max',
                   'approvalPolicy': 'never', 'approvalsReviewer': 'user',
                   'sandbox': {'type': 'readOnly', 'networkAccess': False},
                   'instructionSources': [], 'runtimeWorkspaceRoots': [], 'activePermissionProfile': None}
@@ -162,7 +162,7 @@ class CodexBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name).resolve()
         self.config = SimpleNamespace(data_dir=self.root, codex_bin='codex',
-            model='gpt-6-astra', reasoning='ultra', max_turn_tokens=100,
+            model='gpt-6.3-astra', reasoning='max', max_turn_tokens=100,
             codex_timeout_seconds=3)
         self.calls = []
         self.public = []
@@ -228,10 +228,14 @@ class CodexBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(starts[0]['environments'], [])
         self.assertEqual({t['name'] for t in starts[0]['dynamicTools']}, bridge.TOOL_NAMES)
         resumes = [p['params'] for p in self.wires if p.get('method') == 'thread/resume']
+        self.assertEqual(len(resumes), 1)
+        for thread in starts + resumes:
+            self.assertEqual((thread['model'], thread['config']['model_reasoning_effort']),
+                             ('gpt-6.3-astra', 'max'))
         self.assertNotIn('dynamicTools', resumes[0])
         for turn in [p['params'] for p in self.wires if p.get('method') == 'turn/start']:
             self.assertEqual(turn['environments'], [])
-            self.assertEqual(turn['effort'], 'ultra')
+            self.assertEqual((turn['model'], turn['effort']), ('gpt-6.3-astra', 'max'))
         config_text = (self.root / 'players/game-1/codex-home/config.toml').read_text()
         self.assertNotIn('unit-test-placeholder', config_text)
         self.assertIn('web_search = "disabled"', config_text)
@@ -293,7 +297,7 @@ class CodexBridgeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(config.max_daily_tokens, 20000000)
             self.assertEqual(config.max_daily_turns, 500)
             self.assertEqual(config.max_workers, 1)
-            self.assertEqual((config.model, config.reasoning), ('gpt-6-astra', 'ultra'))
+            self.assertEqual((config.model, config.reasoning), ('gpt-6.3-astra', 'max'))
         with patch.dict(os.environ, {'ASTRA_MAX_TURN_TOKENS': '125000',
                                     'ASTRA_MAX_DAILY_TOKENS': '3000000'}, clear=True):
             config = Config(data_dir=self.root)

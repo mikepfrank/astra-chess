@@ -2,6 +2,7 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
+import json
 from pathlib import Path
 import tempfile
 import threading
@@ -426,6 +427,73 @@ class ServiceTests(unittest.TestCase):
             budget = db.execute("SELECT tokens,reserved FROM budget").fetchone()
         self.assertEqual(tuple(budget), (self.config.max_turn_tokens, 0))
         self.assertNotIn("Simulated player", self.client.get(f'/api/games/{state["id"]}').text)
+
+    def test_upgraded_player_records_attempts_and_only_accepted_model_changes(self):
+        async def choose(game_id, snapshot, tool, emit):
+            if len(players.calls) == 1:
+                raise RuntimeError("Simulated interrupted first attempt")
+            move = "g1f3" if snapshot["ply"] == 2 else "f1b5"
+            await tool("chess_candidate", {"move": move, "concern": "Development."})
+            await tool("chess_query", {"seconds": 1})
+            await tool("chess_choose", {"action": "move", "move": move, "note": "Reviewed."})
+            return {"usage_tokens": 11}
+
+        self.config.model, self.config.reasoning = "gpt-6.3-astra", "max"
+        players = FakePlayers(choose)
+        self.start(players)
+        self.app.state.supervisor._query = AsyncMock(return_value=({}, "games/fake/query.json"))
+        state = game.new_game(self.register(), "black", self.config)
+        state.update(model="gpt-6-astra", reasoning="ultra", thread_id="old-thread")
+        game.apply_move(state, "e2e4", "astra")
+        game.apply_move(state, "e7e5", "human")
+        state["status"] = "suspended"
+        game_id = state["id"]
+        self.app.state.store.create(state)
+        self.assertEqual(self.action(game_id, "resume").status_code, 200)
+        interrupted = self.wait_idle(game_id)
+        self.assertEqual(interrupted["worker"]["state"], "error")
+        self.assertEqual(game.pgn(interrupted), game.pgn(state))
+        self.assertEqual(self.action(game_id, "retry").status_code, 200)
+        self.assertEqual(self.wait_idle(game_id)["moves"][-1]["uci"], "g1f3")
+        self.assertEqual(self.action(game_id, "move", move="b8c6").status_code, 200)
+        done = self.wait_idle(game_id)
+        self.assertEqual(done["moves"][-1]["uci"], "f1b5")
+        self.assertEqual([call[2] for call in players.calls], ["old-thread"] * 3)
+        self.assertEqual((done["model"], done["reasoning"]), ("gpt-6-astra", "ultra"))
+        self.assertEqual(done["model_changes"], [{"ply": 2, "model": "gpt-6.3-astra", "reasoning": "max"}])
+        pgn = self.client.get(f"/api/games/{game_id}/pgn").text
+        self.assertIn('[AstraModel "gpt-6-astra"]', pgn)
+        self.assertIn('[AstraModelChanges "after ply 2 = gpt-6.3-astra/max"]', pgn)
+        self.assertIn("1. e4 e5 2. Nf3 Nc6 3. Bb5 *", pgn)
+        with self.app.state.store.connection() as db:
+            attempts = [json.loads(row[0])["request"] for row in db.execute(
+                "SELECT data FROM events WHERE game_id=? AND kind='worker_started' ORDER BY id", (game_id,))]
+        self.assertEqual([(a["ply"], a["model"], a["reasoning"]) for a in attempts],
+                         [(ply, "gpt-6.3-astra", "max") for ply in (2, 2, 4)])
+        self.assertEqual(self.action(game_id, "resign").status_code, 200)
+        shared = self.client.post(f"/api/games/{game_id}/share", json={"include_commentary": False}).json()
+        token = urlsplit(shared["url"]).path.rsplit("/", 1)[1]
+        public = self.client.get(f"/api/replays/{token}").json()
+        self.assertEqual(public["model_changes"], done["model_changes"])
+        self.assertNotIn("thread_id", public)
+
+    def test_new_model_postgame_chat_leaves_historical_pgn_unchanged(self):
+        self.start(FakePlayers())
+        state = game.new_game(self.register(), "black", self.config)
+        state.update(model="gpt-6-astra", reasoning="ultra")
+        game.apply_move(state, "e2e4", "astra")
+        game.finish(state, "1-0", "resignation")
+        self.app.state.store.create(state)
+        self.assertEqual(self.action(state["id"], "message", text="Why e4?").status_code, 200)
+        done = self.wait_idle(state["id"])
+        self.assertEqual(done["messages"][-1]["author"], "astra")
+        self.assertEqual(game.pgn(done), game.pgn(state))
+        with self.app.state.store.connection() as db:
+            row = db.execute("SELECT data FROM events WHERE game_id=? AND kind='worker_started'",
+                             (state["id"],)).fetchone()
+        attempt = json.loads(row[0])["request"]
+        self.assertTrue(attempt["post_game"])
+        self.assertEqual((attempt["model"], attempt["reasoning"]), (self.config.model, self.config.reasoning))
 
     def test_resignation_cancels_worker_and_settles_without_own_move_credit(self):
         async def waiting(game_id, snapshot, tool, emit):

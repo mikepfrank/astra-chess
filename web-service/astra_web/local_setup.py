@@ -11,10 +11,11 @@ import shutil
 import tempfile
 
 import httpx
+from .config import ASTRA_MODEL
 
 
-MODEL_URL = "https://api.openai.com/v1/models/gpt-6-astra"
-MODEL_ID = "gpt-6-astra"
+MODEL_ID = ASTRA_MODEL
+MODEL_URL = f"https://api.openai.com/v1/models/{MODEL_ID}"
 MESSAGES = {
     "saved": "Credential validated and saved for this Windows user.",
     "invalid_key": "The credential was rejected. Nothing was saved.",

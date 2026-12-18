@@ -149,6 +149,8 @@ def snapshot(state, internal=False):
                                   'updated_at', 'worker', 'engine_fingerprint', 'model', 'reasoning')}
     result.update(board=list(board.board), legal_moves=[m.uci() for m in board.legal_moves()] if state['status'] == 'active' else [],
                   ply=len(state['moves']), clock=clock(state), claimable=claimable(state) if state['status'] == 'active' else False)
+    if state.get('model_changes'):
+        result['model_changes'] = state['model_changes']
     if internal:
         result.update(history_fens=history(state), candidates=state['candidates'][-3:], decisions=state['decisions'][-3:])
     return result
@@ -162,6 +164,10 @@ def pgn(state):
                'Black': names['black'], 'Result': state['result'], 'Termination': state['termination'],
                'AstraModel': state['model'], 'AstraReasoning': state['reasoning'],
                'EngineSHA256': state['engine_fingerprint']}
+    if state.get('model_changes'):
+        headers['AstraModelChanges'] = ', '.join(
+            f"after ply {change['ply']} = {change['model']}/{change['reasoning']}"
+            for change in state['model_changes'])
     tokens = []
     for i, move in enumerate(state['moves']):
         if i % 2 == 0:

@@ -1,7 +1,7 @@
 # Astra Chess web service
 
 A **public beta** chess service: people play White
-or Black against a per-game Codex session using Astra/Ultra and the unchanged
+or Black against a per-game Codex session using GPT-6.3 Astra with `max` reasoning and the unchanged
 from-scratch tactical engine. Human turns are untimed; games can continue over
 several days. The original playing checkout and its experiment records are not
 modified by this application.
@@ -232,8 +232,8 @@ The player uses a 400,000-token context window (380,000 usable) and requests
 automatic compaction at 250,000 total-context tokens. Both values are enforced
 when starting or resuming a game. The threshold leaves a nominal 22,000-token
 margin below Astra's 272,000-input-token pricing boundary, checked on
-September 10, 2026. It is a soft trigger: request growth and compaction can still
-cross that boundary. See [Astra pricing](https://developers.openai.com/api/docs/models/gpt-6-astra)
+December 17, 2026. Request growth and compaction can still
+cross that boundary. See [Astra pricing](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
 and the [compaction policy](docs/CODEX-INTEGRATION.md).
 
 These context settings are separate from cumulative action and daily token
@@ -242,8 +242,10 @@ with this larger context, since each call counts repeated input as well as
 generated output. Dated validation and the live host's policy overrides are in
 the [deployment checkpoint](docs/LIGHTSAIL-DEPLOYMENT.md#operator-policy-changes).
 
-Model and reasoning are fixed at `gpt-6-astra` / `ultra`; the service rejects
-silent fallback. The operator chose generous local-testing limits, **not
+New and resumed turns use `gpt-6.3-astra` / `max` and reject silent fallback.
+Older games keep their original PGN model tags. The `AstraModelChanges` tag
+records each switch and the number of half-moves already played.
+The operator chose generous local-testing limits, **not
 dollar spending guarantees**. Usage notifications arrive after model work, so
 one in-flight response can exceed a token threshold. Unknown/failed usage is
 charged conservatively against the reservation. Record actual API charges in

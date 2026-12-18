@@ -258,6 +258,9 @@ def create_app(config=None, player_factory=None):
         if set(data) != {'include_commentary'} or type(data['include_commentary']) is not bool:
             raise ValueError('Explicitly choose whether to include commentary.')
         public = {k: state[k] for k in ('name','human_side','astra_side','result','termination','moves','model','reasoning','engine_fingerprint')}
+        if state.get('model_changes'):
+            public['model_changes'] = [{k: change[k] for k in ('ply', 'model', 'reasoning')}
+                                       for change in state['model_changes']]
         public.update(initial_fen=game.START_FEN, messages=state['messages'] if data['include_commentary'] else [])
         token = store.share(game_id, public)
         store.audit(game_id, 'replay_shared', {'include_commentary': data['include_commentary']})

@@ -4,7 +4,23 @@ The public Astra service paused new games on October 11, 2026 because of API
 costs. Existing games, including suspended games, may continue. This is not a
 total spending stop: accepted games and their conversations can still use the API.
 
-## Existing Lightsail installation
+## Application control on the updated Lightsail host
+
+Once the October proxy rule has been removed with the helper below, use the
+application marker as `ec2-user`. These commands do not restart any service.
+
+```sh
+# Pause new games
+sudo -u astra touch /home/astra/.local/share/astra-chess/new-games-paused
+
+# Reopen after a marker-only pause
+sudo -u astra unlink /home/astra/.local/share/astra-chess/new-games-paused
+```
+
+Check `https://astraplayschess.com/api/new-game-policy` and `/api/config`
+for the expected `new_games_available` value. The marker survives reboots.
+
+## Legacy Lightsail proxy gate
 
 Run as `ec2-user` with existing sudo access:
 
@@ -44,7 +60,7 @@ independently of the application version. Keep port 8788 loopback-only.
 
 ## Application marker for other deployments
 
-The separately prepared backend update checks `ASTRA_DATA_DIR/new-games-paused`
+The application checks `ASTRA_DATA_DIR/new-games-paused`
 on each creation request. Creating that file pauses admission; removing it
 reopens admission without a restart. Missing marker means new games are open.
 An installed application guard rejects both colors before game creation or AI

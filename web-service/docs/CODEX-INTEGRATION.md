@@ -16,7 +16,15 @@ Both the bridge's
 recovery file and the host database retain the ID. Conflicting stored IDs fail
 closed. `close()` terminates active processes; callers must serialize a game.
 
-The initial configuration preserves **gpt-6-astra / ultra**. A missing key,
+The hosted player requires **gpt-6.3-astra / max** for all new turns, including
+resumed games and postgame chat. The bridge writes the current configuration
+on each launch, requests it again on thread start or resume and checks it
+before starting the turn. Older game records retain their starting settings.
+Each worker attempt records the requested settings, and the first accepted
+chess action after a switch adds a `model_changes` entry at the pre-action ply.
+The September checks below used `gpt-6-astra` with `ultra` reasoning.
+
+A missing key,
 unavailable model, different effective reasoning setting, unsupported protocol,
 or security configuration mismatch stops play while preserving the game. There
 is no automatic model downgrade or engine-only fallback. The operator supplies
@@ -94,7 +102,7 @@ The installed schema adds details essential to this implementation:
   The resume schema has no dynamicTools field; stored definitions are reused.
 - `turn/start.effort` accepts a nonempty string at the protocol-schema level.
   This does not establish that a particular model or API account supports
-  `ultra`. The effective thread response is checked before a model turn starts;
+  `max`. The effective thread response is checked before a model turn starts and
   explicit model rerouting events abort the action.
 - Usage notifications carry a cumulative `tokenUsage.total.totalTokens`. The
   persisted watermark avoids counting earlier turns again after resumption.
@@ -128,7 +136,7 @@ in the installed `ConfigReadResponse` schema; the earlier no-key check accepted
 the 400,000 window and then-current 300,000 threshold with code mode enabled. The
 [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
 defines the compaction threshold for the full active context. The larger context
-setting preserves Astra/Ultra. The live rollout status of the revised threshold
+setting is independent of the requested model. The live rollout status of the revised threshold
 is recorded under [operator policy changes](LIGHTSAIL-DEPLOYMENT.md#operator-policy-changes).
 
 The operator selected 250,000 on September 10, 2026 to leave a nominal
@@ -197,7 +205,7 @@ The default per-action allowance is 3,000,000 cumulative tokens across model/too
 rounds and compaction; the daily allowance is 20,000,000. The service retains
 the existing 500-action daily limit, single-worker default and game clock/query
 limits. These settings do not change the API's maximum response-output setting
-or Astra/Ultra. Retaining more context reduces summarization frequency but sends
+or reasoning effort. Retaining more context reduces summarization frequency but sends
 more input on each model call; playing quality and long-game cost still require
 live observation.
 

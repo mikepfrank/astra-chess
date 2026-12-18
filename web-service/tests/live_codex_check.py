@@ -48,10 +48,12 @@ async def run(args):
     bridge._Rpc.read = read
     state = game.new_game({'id':'operator-integration','name':'Local integration check'}, 'black', config)
     store.create(state)
+    print('Requested player:', config.model, config.reasoning, flush=True)
     print('Private integration game:', state['id'], flush=True)
     try:
         for turn in range(args.turns):
             print('Starting Astra action', turn + 1, flush=True)
+            prior_thread = state.get('thread_id')
             await supervisor._active_run(state['id'])
             state = store.get(state['id'])
             print(json.dumps({'ply':len(state['moves']), 'moves':[m['san'] for m in state['moves']],
@@ -59,6 +61,10 @@ async def run(args):
                 'public_messages':len(state['messages'])}), flush=True)
             if game.side_to_move(state) != state['human_side'] or not state['moves']:
                 raise RuntimeError('The live action did not accept an Astra move.')
+            if state['worker']['state'] != 'idle' or not state.get('thread_id'):
+                raise RuntimeError('The live action did not finish with a saved thread.')
+            if turn and state['thread_id'] != prior_thread:
+                raise RuntimeError('The second action did not resume the original thread.')
             if turn + 1 < args.turns:
                 pos = game.position(state)
                 reply = next(iter(pos.legal_moves())).uci()

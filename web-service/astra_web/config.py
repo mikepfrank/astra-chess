@@ -6,6 +6,8 @@ import re
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = APP_ROOT.parent
+ASTRA_MODEL = "gpt-6.3-astra"
+ASTRA_REASONING = "max"
 DEPLOYMENT_URL = 'https://github.com/mikepfrank/astra-chess/blob/codex/hosted-chess/web-service/DEPLOYMENT.md'
 NEW_GAMES_PAUSED_MESSAGE = (
     'New games cannot be started for the time being due to API costs. '
@@ -29,8 +31,8 @@ def is_bare_email(value: str) -> bool:
 class Config:
     data_dir: Path = field(default_factory=lambda: Path(os.getenv("ASTRA_DATA_DIR", str(APP_ROOT / "var"))).resolve())
     origin: str = field(default_factory=lambda: os.getenv("ASTRA_ORIGIN", "http://127.0.0.1:8788").rstrip("/"))
-    model: str = "gpt-6-astra"
-    reasoning: str = "ultra"
+    model: str = ASTRA_MODEL
+    reasoning: str = ASTRA_REASONING
     player_mode: str = field(default_factory=lambda: os.getenv("ASTRA_PLAYER", "disabled"))
     codex_bin: str = field(default_factory=lambda: os.getenv("ASTRA_CODEX_BIN", "codex"))
     max_workers: int = field(default_factory=lambda: int(os.getenv("ASTRA_MAX_WORKERS", "1")))
