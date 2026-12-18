@@ -41,6 +41,10 @@ async function fixture(browser,options={}){
   return data;
 }
 async function refresh(data){await data.page.locator('#monitor-refresh').click();await data.page.waitForFunction(()=>!document.getElementById('monitor-refresh').disabled);}
+async function recordText(data){
+  const finished=data.page.locator('#monitor-summary div').filter({has:data.page.getByText('Finished',{exact:true})});
+  return (await finished.locator('.monitor-results').innerText()).replaceAll('\u00a0',' ');
+}
 async function visible(data,hidden){await data.page.evaluate(value=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>value});document.dispatchEvent(new Event('visibilitychange'));},hidden);}
 
 (async()=>{
@@ -49,6 +53,7 @@ async function visible(data,hidden){await data.page.evaluate(value=>{Object.defi
     await fs.mkdir(outputDir,{recursive:true});
     const owner=await fixture(browser);
     assert.equal(await owner.page.locator('#monitor-rows tr').count(),3);
+    assert.equal(await recordText(owner),'Astra · 1 win · 0 losses · 0 draws');
     assert.match(await owner.page.locator('#monitor-rows tr').first().innerText(),/<img src=x onerror=alert\(1\)>/);
     assert.equal(await owner.page.locator('#monitor-rows img').count(),0,'Player names are text, never markup');
     assert.match(await owner.page.locator('#monitor-rows').innerText(),/Astra won; checkmate/);
@@ -59,6 +64,7 @@ async function visible(data,hidden){await data.page.evaluate(value=>{Object.defi
     assert.match(await owner.page.locator('#monitor-excluded').innerText(),/2 known test games/);
     await owner.page.locator('#monitor-search').fill('completed');assert.equal(await owner.page.locator('#monitor-rows tr').count(),1);
     await owner.page.locator('#monitor-filter').selectOption('unfinished');assert.equal(await owner.page.locator('#monitor-rows tr').count(),0);assert.equal(await owner.page.locator('#monitor-empty').isVisible(),true);
+    assert.equal(await recordText(owner),'Astra · 1 win · 0 losses · 0 draws','Even an empty filtered table preserves the overall record');
     await owner.page.locator('#monitor-search').fill('');assert.equal(await owner.page.locator('#monitor-rows tr').count(),2);
     await owner.page.locator('#monitor-filter').selectOption('all');
     await owner.page.screenshot({path:path.join(outputDir,'monitor-desktop.png'),fullPage:true});
@@ -68,6 +74,7 @@ async function visible(data,hidden){await data.page.evaluate(value=>{Object.defi
 
     owner.status=503;await refresh(owner);
     assert.equal(await owner.page.locator('#monitor-rows tr').count(),3,'Failed refresh preserves last snapshot');
+    assert.equal(await recordText(owner),'Astra · 1 win · 0 losses · 0 draws');
     assert.match(await owner.page.locator('#monitor-status').innerText(),/Stale snapshot/);
     owner.status=200;await refresh(owner);assert.doesNotMatch(await owner.page.locator('#monitor-status').innerText(),/Stale/);
     const before=owner.requests;await owner.page.clock.runFor(30001);await owner.page.waitForFunction(()=>!document.getElementById('monitor-refresh').disabled);
@@ -89,6 +96,7 @@ async function visible(data,hidden){await data.page.evaluate(value=>{Object.defi
 
     owner.status=401;await refresh(owner);
     assert.equal(await owner.page.locator('#monitor-data').isVisible(),false);assert.equal(await owner.page.locator('#monitor-rows').innerText(),'');
+    assert.equal(await owner.page.locator('.monitor-results').count(),0,'Expired sessions clear the record');
     assert.doesNotMatch(await owner.page.locator('body').innerText(),/Completed preview|1,234,567/,'Expired/logout session clears all private fields');
     assert.equal(await owner.page.locator('#monitor-sign-in').getAttribute('href'),'/?monitor=1');
     owner.status=200;await refresh(owner);
@@ -110,6 +118,21 @@ async function visible(data,hidden){await data.page.evaluate(value=>{Object.defi
     assert.equal(await mobile.page.locator('.monitor-table-wrap').evaluate(el=>el.scrollWidth>el.clientWidth),true,'Mobile table scrolls inside its own region');
     await mobile.page.screenshot({path:path.join(outputDir,'monitor-mobile.png'),fullPage:true});
 
+    const results=inventory();
+    const outcomes=['loss','loss','win','draw',null,'unknown'];
+    results.games=outcomes.map((human_outcome,i)=>game({game_id:'finished-'+i,status:'finished',human_side:i%2?'black':'white',human_outcome}));
+    results.games.push(game({game_id:'active',human_outcome:'win'}),game({game_id:'suspended',status:'suspended',human_outcome:'loss'}));
+    Object.assign(results.summary,{total_games:8,player_games:8,finished_player_games:6});
+    const record=await fixture(browser,{snapshot:results});
+    assert.equal(await recordText(record),'Astra · 2 wins · 1 loss · 1 draw · 2 unrecorded','Only finished games count, from Astra’s side of the board');
+    await record.page.locator('#monitor-filter').selectOption('unfinished');
+    results.games[4].human_outcome='win';results.games[5].human_outcome='draw';
+    await record.page.clock.runFor(30001);
+    await record.page.waitForFunction(()=>!document.getElementById('monitor-refresh').disabled);
+    assert.equal(await recordText(record),'Astra · 2 wins · 2 losses · 2 draws','Automatic refresh updates totals while showing only unfinished games');
+    await record.page.setViewportSize({width:390,height:844});
+    assert.equal(await record.page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'Result summary fits mobile width');
+
     const login=await fixture(browser,{start:'/?monitor=1&next=https://outside.invalid/',user:null,operator:false});
     assert.equal(await login.page.locator('#identity-title').innerText(),'Welcome back.');
     assert.equal(await login.page.locator('#monitor-link').isVisible(),false);
@@ -121,6 +144,6 @@ async function visible(data,hidden){await data.page.evaluate(value=>{Object.defi
     await wrongLogin.page.locator('#identity-name').fill('Ordinary preview');await wrongLogin.page.locator('#identity-password').fill('fixture-password');await wrongLogin.page.locator('#identity-submit').click();
     await wrongLogin.page.waitForFunction(()=>document.getElementById('toast').textContent.includes('does not have monitor access'));
     assert.equal(new URL(wrongLogin.page.url()).pathname,'/');assert.equal(await wrongLogin.page.locator('#monitor-link').isVisible(),false);
-    assert.deepEqual(errors,[]);console.log('Monitor browser QA passed: private access, escaped names, filters/statuses/replays, stale recovery, bounded visible polling, no overlap, logout/pagehide clearing, desktop/mobile and safe sign-in return.');
+    assert.deepEqual(errors,[]);console.log('Monitor browser QA passed: private access, escaped names, filters/statuses/replays, Astra results, stale recovery, bounded visible polling, no overlap, logout/pagehide clearing, desktop/mobile and safe sign-in return.');
   }finally{for(const context of contexts)await context.close();await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

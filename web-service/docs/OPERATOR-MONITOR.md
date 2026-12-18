@@ -45,6 +45,13 @@ as the existing [operator report helper](../tools/ops/README.md).
 
 ## Refresh behavior and interpretation
 
+The **Finished** card shows Astra’s wins, losses and draws across all completed
+player games, including games played with earlier Astra versions. It uses the
+same exclusions as the table. Suspended and active games do not count. A
+finished game with a missing or unknown result appears as unrecorded. Player
+search and status filters affect only the table. The record updates with each
+successful refresh.
+
 The page refreshes every 30 seconds while visible, with a manual refresh button.
 Requests have a deadline and do not overlap. Returning to the tab requests a
 fresh snapshot. A temporary connection failure leaves the last snapshot visible

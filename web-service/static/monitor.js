@@ -48,11 +48,34 @@ function renderRows(){
   $('monitor-rows').replaceChildren(fragment);$('monitor-empty').hidden=games.length!==0;
   $('monitor-count').textContent=`${number(games.length)} of ${number(snapshot.games.length)} games`;
 }
+function completedResults(games){
+  let wins=0,losses=0,draws=0,unknown=0;
+  for(const game of games){
+    if(game.status!=='finished')continue;
+    switch(game.human_outcome){
+      case 'loss': wins++;break;
+      case 'win': losses++;break;
+      case 'draw': draws++;break;
+      default: unknown++;
+    }
+  }
+  // Keep each count with its label when the card wraps on a narrow screen.
+  const count=(n,label)=>number(n)+'\u00a0'+label;
+  const parts=['Astra',count(wins,wins===1?'win':'wins'),count(losses,losses===1?'loss':'losses'),count(draws,draws===1?'draw':'draws')];
+  if(unknown)parts.push(count(unknown,'unrecorded'));
+  return parts.join(' · ');
+}
 function render(data){
   snapshot=data;$('monitor-access').hidden=true;$('monitor-data').hidden=false;
   const summary=$('monitor-summary');summary.replaceChildren();
-  for(const [value,label] of [[data.summary.player_games,'Player games'],[data.summary.finished_player_games,'Finished'],[data.summary.unfinished_player_games,'Unfinished'],[data.activity.active_responses,'Astra responses in progress']]){
+  for(const [value,label,detail] of [
+    [data.summary.player_games,'Player games'],
+    [data.summary.finished_player_games,'Finished',completedResults(data.games)],
+    [data.summary.unfinished_player_games,'Unfinished'],
+    [data.activity.active_responses,'Astra responses in progress']
+  ]){
     const card=append(summary,'div','');append(card,'strong',number(value));append(card,'span',label);
+    if(detail)append(card,'small',detail,'monitor-results');
   }
   const budget=data.today_budget;
   $('monitor-budget').textContent=budget?`UTC daily usage (${budget.day}): ${number(budget.tokens)} tokens of ${number(data.max_daily_tokens)} · ${number(budget.turns)} model actions`:'No model usage recorded today.';
