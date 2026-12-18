@@ -17,7 +17,46 @@ that no service has been implemented is historical. This document is the
 entry point for the hosted branch. Keep the **whole repository**: the service
 imports the root engine, replay builder and historical replay assets.
 
-## October 11, 2026: new games paused for API costs
+## December 17, 2026 — new games reopened on GPT-6.3 Astra
+
+Mike requested the latest API Astra for every future turn, including games
+started on the old model. The service account listed `gpt-6.3-astra` as the
+latest general Astra. The deployed revision `45fccbb` uses `max`, the highest
+fixed effort in the [GPT-6.3 Astra API reference](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
+Previously the service requested `gpt-6-astra` with `ultra`. The engine,
+clock, worker count, usage limits and pinned Codex CLI 0.154.0 are unchanged.
+The hosted branch retained the November certificate update from the prior
+live revision `995a587` and now includes the application admission check.
+
+Both public policy endpoints reported new games open. The October proxy
+import and application pause marker were removed together. There is no
+scheduled close. To pause again, use the restart-free marker instructions
+in [new-game admission controls](tools/ops/NEW-GAME-ADMISSION.md). Existing
+games can still incur charges during a pause. Check current settings first.
+
+Each new attempt records the requested model and effort. Resuming an older
+game keeps its conversation, starting model tags, clock and moves. The first
+accepted chess decision after a switch records the settings and preceding ply
+in `model_changes`, also preserved in PGN and replay exports. Failed attempts
+and postgame chat leave the PGN unchanged. No bulk updates were needed.
+
+The staged Linux suite ran 289 tests with three skips and no failures.
+Preflight and protocol checks passed. Two billed actions in one isolated
+operator game played 1. e4 a6 2. d4, with a deterministic opponent reply.
+A separate no-key check resumed a disposable copy of an older operator
+conversation on the new settings and retained its ID. No real player game
+was used to exercise the upgrade.
+
+After a 30-second quiet drain, a private stopped-service backup was verified
+under `/var/backups/astra-pre-6.3-*` with a deployment note and before/after
+checksums. All 53 game states (29 suspended, 24 finished), users, events,
+requests, budgets, shares, replay tables and replay HTML matched after restart.
+The app, proxy and notification timer were active and enabled. Arcturus kept
+its application process through the shared proxy restarts. Fresh desktop and
+phone-width browser checks showed both sides enabled and the pause notice
+hidden. These browser checks made GET requests only.
+
+## October 11, 2026: new games paused for API costs (superseded)
 
 Mike requested an immediate pause on **new Astra games only**, while allowing
 players to finish or resume existing games. The public site explains the API
@@ -216,7 +255,7 @@ opening books, game databases or endgame tablebases supply play. General chess
 knowledge in the language model is part of the setup; do not describe the whole
 system as learning chess solely from the rules.
 
-Keep Astra/Ultra on this branch unless Mike requests a change. Lower-cost models
+Keep GPT-6.3 Astra with `max` reasoning on this branch unless Mike requests a change. Lower-cost models
 and more efficient context use are welcome **fork directions**, not an instruction
 to downgrade the running service. Keep changes understandable and measure their
 effect on play and conversation, rather than optimizing autonomous engine strength
@@ -276,7 +315,7 @@ configuration before changing capacity or making cost claims.
 
 | Setting | Source default / current deployment |
 | --- | --- |
-| Driver | Fixed `gpt-6-astra`, `ultra`; these are not general environment selectors. |
+| Driver | Fixed `gpt-6.3-astra` and `max` for new and resumed turns. |
 | Player availability | `disabled` by default; operator enables `codex`. Never silently substitute a test/engine-only player. |
 | Reviewed CLI releases | Windows `0.153.4`; Linux `0.154.0`. Other versions fail closed pending protocol audit. |
 | Context / automatic compaction | 400,000 raw tokens, 380,000 usable; 250,000 **total-context** soft trigger. |
